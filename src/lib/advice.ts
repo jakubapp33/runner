@@ -67,7 +67,7 @@ export interface NextRun {
 export function advise(runs: Run[], hr: HrProfile, today = isoDate()): { tips: Tip[]; next: NextRun | null } {
   const tips: Tip[] = []
   const sorted = [...runs].sort((a, b) => b.start - a.start)
-  if (!sorted.length) return { tips: [{ tone: 'info', title: 'Brak biegów', text: 'Połącz Stravę w Ustawieniach – porady pojawią się po pierwszych biegach.' }], next: null }
+  if (!sorted.length) return { tips: [{ tone: 'info', title: 'Brak biegów', text: 'Połącz Garmina w Ustawieniach – porady pojawią się po pierwszych biegach.' }], next: null }
   const t = trainingTargets(runs, hr)
   const last28 = sorted.filter((r) => daysBetween(r.date, today) < 28)
   const weeks = weekly(runs, 5, today)

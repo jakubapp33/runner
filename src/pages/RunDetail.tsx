@@ -298,9 +298,9 @@ export function RunDetail() {
         </button>
         {!run.demo && (
           <>
-            <a className="btn block" href={`https://www.strava.com/activities/${run.id}`} target="_blank" rel="noreferrer">Zobacz w Stravie</a>
+            <a className="btn block" href={`https://connect.garmin.com/modern/activity/${run.id}`} target="_blank" rel="noreferrer">Zobacz w Garmin Connect</a>
             <button className="btn block" disabled={busy} onClick={async () => { setBusy(true); try { await refetchRun(run.id) } catch { /* limit lub brak sieci */ } setBusy(false) }}>
-              <Icon name="refresh" size={18} /> {busy ? 'Pobieram…' : 'Pobierz ponownie ze Stravy'}
+              <Icon name="refresh" size={18} /> {busy ? 'Pobieram…' : 'Pobierz ponownie z Garmina'}
             </button>
           </>
         )}

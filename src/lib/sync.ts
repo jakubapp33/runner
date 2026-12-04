@@ -2,123 +2,31 @@ import { useSyncExternalStore } from 'react'
 import { db, delSetting, getSetting, setSetting } from '../db/db'
 import type { Run } from '../types'
 import { analyzeRun, reanalyzeOutdated, reclassifyAll } from './analyze'
-import { API, STREAM_KEYS, StravaError, isRun, parseDetail, parseStreams, parseSummary } from './strava'
+import { fitFromDownload, fitLaps, fitToStreams } from './fit'
+import { DEFAULT_PROXY, TOKEN_PATH, isGarminRun, parseGarminActivity, parseToken } from './garmin'
 
-/* ── klucze i tokeny (tylko w IndexedDB na telefonie) ── */
+/* ── klucz Garmina i token (tylko w IndexedDB na telefonie) ── */
 
-export interface Creds {
-  clientId: string
-  clientSecret: string
+export interface GarminCreds {
+  key: string
+  proxy?: string
 }
-export interface Tokens {
-  access: string
-  refresh: string
-  expiresAt: number // s
-  scope?: string
-  athlete?: string
+interface TokenRow {
+  token: string
+  expiresAt: number // ms
 }
 interface SyncInfo {
-  newest?: number // s – najnowsza znana aktywność
-  oldest?: number // s – kursor pobierania historii wstecz
-  listDone?: boolean
+  listDone?: boolean // cała historia przejrzana
+  nextStart?: number // przesunięcie przy przeglądaniu historii
   lastSync?: number // ms
 }
 
-export const TOKEN_URL = 'https://www.strava.com/oauth/token'
-
-export function redirectUri(): string {
-  return window.location.origin + window.location.pathname
-}
-
-export function authorizeUrl(clientId: string): string {
-  const q = new URLSearchParams({
-    client_id: clientId.trim(),
-    redirect_uri: redirectUri(),
-    response_type: 'code',
-    approval_prompt: 'auto',
-    scope: 'read,activity:read_all',
-    state: 'runner',
-  })
-  return `https://www.strava.com/oauth/authorize?${q}`
-}
-
-async function tokenRequest(params: Record<string, string>): Promise<Tokens> {
-  // formularz (application/x-www-form-urlencoded) – Strava pozwala na to z przeglądarki (CORS)
-  const res = await fetch(TOKEN_URL, { method: 'POST', body: new URLSearchParams(params) })
-  const j = (await res.json().catch(() => ({}))) as Record<string, unknown>
-  if (!res.ok) {
-    const bad = JSON.stringify(j).includes('client_id') || JSON.stringify(j).includes('Application')
-    throw new StravaError(res.status, bad ? 'Strava nie rozpoznała klucza. Sprawdź Client ID i Client Secret.' : res.status === 400 ? 'Kod logowania wygasł albo był już użyty. Połącz jeszcze raz.' : `Strava odpowiedziała błędem ${res.status}.`)
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
   }
-  const ath = j.athlete as { firstname?: string; lastname?: string } | undefined
-  return {
-    access: String(j.access_token),
-    refresh: String(j.refresh_token),
-    expiresAt: Number(j.expires_at),
-    scope: typeof j.scope === 'string' ? j.scope : undefined,
-    athlete: ath ? `${ath.firstname ?? ''} ${ath.lastname ?? ''}`.trim() : undefined,
-  }
-}
-
-const usedCodes = new Set<string>()
-
-/** wymiana kodu z przekierowania na tokeny */
-export async function exchangeCode(code: string, scope?: string) {
-  if (usedCodes.has(code)) return
-  usedCodes.add(code)
-  const c = await getSetting<Creds>('strava')
-  if (!c?.clientId || !c.clientSecret) throw new Error('Najpierw wpisz Client ID i Client Secret.')
-  const t = await tokenRequest({ client_id: c.clientId.trim(), client_secret: c.clientSecret.trim(), code: code.trim(), grant_type: 'authorization_code' })
-  await setSetting('tokens', { ...t, scope: scope ?? t.scope })
-  // dane przykładowe znikają po prawdziwym połączeniu
-  const demo = await db.runs.filter((r) => r.demo === true).primaryKeys()
-  if (demo.length) {
-    await db.runs.bulkDelete(demo)
-    await db.streams.bulkDelete(demo)
-  }
-}
-
-async function accessToken(force = false): Promise<string> {
-  const t = await getSetting<Tokens>('tokens')
-  if (!t) throw new StravaError(401, 'Brak połączenia ze Stravą.')
-  if (!force && t.expiresAt * 1000 > Date.now() + 120_000) return t.access
-  const c = await getSetting<Creds>('strava')
-  if (!c) throw new StravaError(401, 'Brak kluczy Stravy.')
-  // refresh token się zmienia – stary przestaje działać, więc od razu zapisujemy nowy
-  const n = await tokenRequest({ client_id: c.clientId.trim(), client_secret: c.clientSecret.trim(), refresh_token: t.refresh, grant_type: 'refresh_token' })
-  await setSetting('tokens', { ...t, access: n.access, refresh: n.refresh, expiresAt: n.expiresAt })
-  return n.access
-}
-
-export async function disconnect() {
-  const t = await getSetting<Tokens>('tokens')
-  if (t) fetch('https://www.strava.com/oauth/deauthorize', { method: 'POST', body: new URLSearchParams({ access_token: t.access }) }).catch(() => {})
-  await delSetting('tokens')
-}
-
-/* ── limity: 100 zapytań / 15 min i 1000 / dzień (UTC) – zostawiamy zapas ── */
-
-export const LIMIT_15 = 90
-export const LIMIT_DAY = 900
-
-export function quarterStart(ms: number): number {
-  const d = new Date(ms)
-  d.setUTCMinutes(Math.floor(d.getUTCMinutes() / 15) * 15, 0, 0)
-  return d.getTime()
-}
-export function dayStartUtc(ms: number): number {
-  const d = new Date(ms)
-  d.setUTCHours(0, 0, 0, 0)
-  return d.getTime()
-}
-
-/** kiedy można wysłać następne zapytanie (0 = teraz) */
-export function nextAllowed(log: number[], now: number): number {
-  const q = quarterStart(now)
-  const day = dayStartUtc(now)
-  if (log.filter((t) => t >= day).length >= LIMIT_DAY) return day + 864e5 + 60_000
-  if (log.filter((t) => t >= q).length >= LIMIT_15) return q + 15 * 60_000 + 5_000
-  return 0
 }
 
 class RateLimited extends Error {
@@ -129,28 +37,58 @@ class RateLimited extends Error {
   }
 }
 
-let apiLog: number[] | null = null
+async function base(): Promise<{ proxy: string; key: string }> {
+  const c = await getSetting<GarminCreds>('garmin')
+  if (!c?.key) throw new ApiError(401, 'Brak klucza Garmina.')
+  return { proxy: (c.proxy || DEFAULT_PROXY).replace(/\/$/, ''), key: c.key.trim() }
+}
 
-async function api<T>(path: string, retry = true): Promise<T> {
-  apiLog ??= (await getSetting<number[]>('apiLog')) ?? []
-  const now = Date.now()
-  apiLog = apiLog.filter((t) => t > now - 864e5 - 60_000)
-  const wait = nextAllowed(apiLog, now)
-  if (wait) throw new RateLimited(wait)
-  const token = await accessToken()
-  apiLog.push(now)
-  await setSetting('apiLog', apiLog)
-  const res = await fetch(API + path, { headers: { Authorization: `Bearer ${token}` } })
+async function newToken(): Promise<string> {
+  const { proxy, key } = await base()
+  const res = await fetch(proxy + TOKEN_PATH, { method: 'POST', headers: { Authorization: `ApiKey ${key}` } })
+  if (res.status === 401 || res.status === 403) throw new ApiError(401, 'Garmin nie przyjął klucza. Sprawdź, czy skopiował się cały, albo utwórz nowy (stary mógł wygasnąć).')
+  if (!res.ok) throw new ApiError(res.status, `Garmin odpowiedział błędem ${res.status} przy logowaniu.`)
+  const t = parseToken(await res.json())
+  await setSetting('garminToken', t)
+  return t.token
+}
+
+async function token(force = false): Promise<string> {
+  const t = await getSetting<TokenRow>('garminToken')
+  if (!force && t && t.expiresAt > Date.now() + 5 * 60_000) return t.token
+  return newToken()
+}
+
+const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+async function api(path: string, as: 'json' | 'bytes' = 'json', retry = true): Promise<unknown> {
+  const { proxy } = await base()
+  const res = await fetch(proxy + path, { headers: { Authorization: `Bearer ${await token()}`, Accept: as === 'json' ? 'application/json' : '*/*' } })
   if (res.status === 401 && retry) {
-    await accessToken(true)
-    return api<T>(path, false)
+    await token(true)
+    return api(path, as, false)
   }
   if (res.status === 429) {
-    const q = quarterStart(Date.now()) + 15 * 60_000 + 5_000
-    throw new RateLimited(q)
+    const ra = Number(res.headers.get('retry-after'))
+    throw new RateLimited(Date.now() + (ra > 0 ? ra * 1000 : 15 * 60_000))
   }
-  if (!res.ok) throw new StravaError(res.status, res.status === 401 ? 'Strava odrzuciła dostęp. Połącz ponownie.' : `Błąd Stravy ${res.status}`)
-  return (await res.json()) as T
+  if (!res.ok) throw new ApiError(res.status, `Błąd Garmina ${res.status}`)
+  // grzecznie – bez zalewania Garmina zapytaniami
+  await wait(250)
+  return as === 'json' ? res.json() : new Uint8Array(await res.arrayBuffer())
+}
+
+/** sprawdzenie klucza: token + pierwsza strona aktywności */
+export async function testConnection(): Promise<number> {
+  await token(true)
+  const list = (await api('/activitylist-service/activities/search/activities?start=0&limit=20')) as Record<string, unknown>[]
+  if (!Array.isArray(list)) throw new ApiError(500, 'Nieoczekiwana odpowiedź Garmina.')
+  return list.filter(isGarminRun).length
+}
+
+export async function disconnect() {
+  await delSetting('garmin')
+  await delSetting('garminToken')
 }
 
 /* ── stan synchronizacji dla UI ── */
@@ -184,56 +122,54 @@ export function useSync(): SyncState {
 let resumeTimer: ReturnType<typeof setTimeout> | undefined
 
 export async function isConnected(): Promise<boolean> {
-  return !!(await getSetting<Tokens>('tokens'))
+  return !!(await getSetting<GarminCreds>('garmin'))?.key
 }
 
-/** zapisz biegi z listy aktywności; zwraca liczbę nowych */
-async function storeList(list: Record<string, unknown>[]): Promise<number> {
+/** zapisz biegi z listy; zwraca [nowe, czy trafiliśmy na znany bieg] */
+async function storeList(list: Record<string, unknown>[]): Promise<[number, boolean]> {
   let added = 0
+  let known = false
   for (const a of list) {
-    if (!isRun(a)) continue
-    const r = parseSummary(a)
+    if (!isGarminRun(a)) continue
+    const r = parseGarminActivity(a)
+    if (!r.id) continue
     const old = await db.runs.get(r.id)
-    if (old) await db.runs.update(r.id, { name: r.name, workoutType: r.workoutType, trainer: r.trainer, sport: r.sport })
-    else {
+    if (old) {
+      known = true
+      await db.runs.update(r.id, { name: r.name, workoutType: r.workoutType ?? old.workoutType })
+    } else {
       await db.runs.put(r)
       added++
     }
   }
-  return added
+  return [added, known]
 }
 
-/** pobierz szczegóły i strumienie jednego biegu */
+/** pobierz plik FIT biegu (trasa, tętno, wysokość, kadencja, okrążenia) */
 export async function fetchRun(r: Run): Promise<Run> {
   let run = r
-  if (!run.hasDetail) {
-    try {
-      const d = parseDetail(await api<Record<string, unknown>>(`/activities/${run.id}?include_all_efforts=false`))
-      run = { ...run, ...d, type: run.type, demo: undefined }
-      await db.runs.put(run)
-    } catch (e) {
-      if (e instanceof StravaError && (e.status === 404 || e.status === 403)) run = { ...run, hasDetail: true }
-      else throw e
-    }
-  }
   let streams = null
   if (!run.hasStreams && !run.noStreams) {
     try {
-      streams = parseStreams(run.id, await api<unknown>(`/activities/${run.id}/streams?keys=${STREAM_KEYS}&key_by_type=true`))
+      const fit = fitFromDownload((await api(`/download-service/files/activity/${run.id}`, 'bytes')) as Uint8Array)
+      streams = fitToStreams(run.id, fit)
+      const laps = fitLaps(fit)
+      run = { ...run, hasDetail: true, laps: laps.length > 1 ? laps : undefined }
     } catch (e) {
-      if (!(e instanceof StravaError && (e.status === 404 || e.status === 403))) throw e
+      if (e instanceof RateLimited) throw e
+      if (e instanceof ApiError && e.status !== 404 && e.status !== 403 && e.status < 500) throw e
+      // plik niedostępny albo nieczytelny – bieg zostaje z samym podsumowaniem
     }
     if (streams) {
       await db.streams.put(streams)
-      run = { ...run, hasStreams: true }
-    } else run = { ...run, noStreams: true }
+      run = { ...run, hasStreams: true, hasDetail: true }
+    } else run = { ...run, noStreams: true, hasDetail: true }
   } else if (run.hasStreams) streams = await db.streams.get(run.id)
   run = analyzeRun(run, streams)
   await db.runs.put(run)
   return run
 }
 
-/** ponowne pobranie biegu (np. po zmianie w Stravie) */
 export async function refetchRun(id: number) {
   const r = await db.runs.get(id)
   if (!r) return
@@ -242,7 +178,9 @@ export async function refetchRun(id: number) {
   await reclassifyAll()
 }
 
-/** główna synchronizacja: nowe biegi → historia wstecz → szczegóły i strumienie (od najnowszych) */
+const PAGE = 100
+
+/** synchronizacja: nowe biegi → cała historia (od najnowszych) → pliki FIT */
 export async function syncNow(): Promise<void> {
   if (state.running) return
   if (!(await isConnected())) return
@@ -251,35 +189,30 @@ export async function syncNow(): Promise<void> {
   const info: SyncInfo = (await getSetting<SyncInfo>('sync')) ?? {}
   let found = 0
   try {
-    // 1. nowe aktywności od ostatniej znanej
-    if (info.newest) {
-      for (let page = 1; page < 20; page++) {
-        const list = await api<Record<string, unknown>[]>(`/athlete/activities?after=${info.newest}&per_page=100&page=${page}`)
-        found += await storeList(list)
-        for (const a of list) info.newest = Math.max(info.newest ?? 0, Math.floor(Date.parse(String(a.start_date)) / 1000) || 0)
-        if (list.length < 100) break
+    // 1. nowe aktywności – od najnowszych, aż trafimy na znany bieg
+    if (info.listDone) {
+      for (let start = 0; start < 2000; start += PAGE) {
+        const list = (await api(`/activitylist-service/activities/search/activities?start=${start}&limit=${PAGE}`)) as Record<string, unknown>[]
+        const [added, known] = await storeList(list)
+        found += added
+        if (known || list.length < PAGE) break
       }
-      await setSetting('sync', info)
     }
-    // 2. cała historia wstecz – po 200 aktywności na zapytanie
+    // 2. cała historia (pierwsze połączenie albo dokończenie przerwanego)
     while (!info.listDone) {
-      const before = info.oldest ?? Math.floor(Date.now() / 1000) + 60
-      set({ message: `Pobieram listę biegów… (${await db.runs.count()})` })
-      const list = await api<Record<string, unknown>[]>(`/athlete/activities?before=${before}&per_page=200`)
-      found += await storeList(list)
-      for (const a of list) {
-        const t = Math.floor(Date.parse(String(a.start_date)) / 1000)
-        if (!t) continue
-        info.oldest = Math.min(info.oldest ?? t, t)
-        info.newest = Math.max(info.newest ?? 0, t)
-      }
-      if (!list.length) info.listDone = true
+      const start = info.nextStart ?? 0
+      set({ message: `Pobieram listę biegów… (${await db.runs.filter((r) => !r.demo).count()})` })
+      const list = (await api(`/activitylist-service/activities/search/activities?start=${start}&limit=${PAGE}`)) as Record<string, unknown>[]
+      if (!Array.isArray(list)) throw new ApiError(500, 'Nieoczekiwana odpowiedź Garmina.')
+      found += (await storeList(list))[0]
+      info.nextStart = start + list.length
+      if (list.length < PAGE) info.listDone = true
       await setSetting('sync', info)
     }
     if (found) await reclassifyAll()
-    // 3. szczegóły i strumienie
-    const todo = (await db.runs.orderBy('start').reverse().toArray()).filter((r) => !r.demo && (!r.hasDetail || (!r.hasStreams && !r.noStreams)))
-    const total = await db.runs.count()
+    // 3. pliki FIT, od najnowszych
+    const todo = (await db.runs.orderBy('start').reverse().toArray()).filter((r) => !r.demo && !r.hasStreams && !r.noStreams)
+    const total = await db.runs.filter((r) => !r.demo).count()
     let done = total - todo.length
     set({ phase: 'details', done, total, found })
     let sinceClassify = 0
@@ -303,13 +236,11 @@ export async function syncNow(): Promise<void> {
     await reclassifyAll().catch(() => {})
     if (e instanceof RateLimited) {
       const at = new Date(e.until)
-      const day = e.until - Date.now() > 3600e3
-      set({ running: false, phase: 'paused', pausedUntil: e.until, message: `Limit Stravy – reszta pobierze się ${day ? 'jutro' : `o ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')}`}${day ? '' : ' (jeśli aplikacja będzie otwarta) albo przy następnym otwarciu'}.` })
-      if (!day) resumeTimer = setTimeout(() => syncNow(), e.until - Date.now())
+      set({ running: false, phase: 'paused', pausedUntil: e.until, message: `Garmin prosi o przerwę – reszta pobierze się o ${at.getHours()}:${String(at.getMinutes()).padStart(2, '0')} albo przy następnym otwarciu.` })
+      resumeTimer = setTimeout(() => syncNow(), Math.min(e.until - Date.now(), 2 ** 31 - 1))
     } else {
-      const msg = e instanceof Error ? e.message : String(e)
       const offline = e instanceof TypeError
-      set({ running: false, phase: 'error', message: offline ? 'Brak internetu – spróbuję przy następnym otwarciu.' : msg })
+      set({ running: false, phase: 'error', message: offline ? 'Brak internetu – spróbuję przy następnym otwarciu.' : e instanceof Error ? e.message : String(e) })
     }
   }
 }
@@ -319,10 +250,6 @@ export async function autoSync() {
   const info = await getSetting<SyncInfo>('sync')
   if (info?.lastSync && Date.now() - info.lastSync < 5 * 60_000 && info.listDone) return
   await syncNow()
-}
-
-export async function syncInfo(): Promise<SyncInfo | undefined> {
-  return getSetting<SyncInfo>('sync')
 }
 
 export async function resetSync() {

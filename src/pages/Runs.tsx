@@ -94,7 +94,7 @@ export function Runs() {
         sub={runs.length ? `${runs.length} ${plural(runs.length, 'bieg', 'biegi', 'biegów')}, ${num(runs.reduce((a, r) => a + r.distance, 0) / 1000, 0)} km` : undefined}
         right={
           runs.length > 0 && (
-            <button className="icon-btn" aria-label="Pobierz nowe biegi ze Stravy" onClick={() => syncNow()} disabled={sync.running}>
+            <button className="icon-btn" aria-label="Pobierz nowe biegi z Garmina" onClick={() => syncNow()} disabled={sync.running}>
               <Icon name="refresh" />
             </button>
           )
@@ -104,8 +104,8 @@ export function Runs() {
       {runs.length === 0 ? (
         <div className="card">
           <Empty icon="run">
-            <p style={{ marginBottom: 12 }}>Tu pojawią się twoje biegi ze Stravy – wszystkie, także te sprzed lat.</p>
-            <Link className="btn primary block" to="/polacz">Połącz ze Stravą</Link>
+            <p style={{ marginBottom: 12 }}>Tu pojawią się twoje biegi z Garmina – wszystkie, także te sprzed lat.</p>
+            <Link className="btn primary block" to="/polacz">Połącz z Garminem</Link>
           </Empty>
         </div>
       ) : (

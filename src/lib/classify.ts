@@ -46,7 +46,7 @@ export function classify(run: Run, ctx: ClassifyContext): { type: RunType; reaso
   const mins = run.moving / 60
   const km = run.distance / 1000
 
-  if (run.workoutType === 1) return { type: 'race', reasons: ['oznaczony w Stravie jako zawody'] }
+  if (run.workoutType === 1) return { type: 'race', reasons: ['oznaczony w zegarku / Garmin Connect jako zawody'] }
   for (const [re, t] of NAME_HINTS) if (re.test(run.name)) return { type: t, reasons: [`nazwa biegu: „${run.name}”`] }
 
   // podbiegi przed interwałami – na górkach prędkość też „skacze”

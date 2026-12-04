@@ -1,7 +1,7 @@
 import { useSync } from '../lib/sync'
 import { Icon } from './Icon'
 
-/** stan pobierania ze Stravy */
+/** stan pobierania z Garmina */
 export function SyncBanner({ quietWhenDone = true }: { quietWhenDone?: boolean }) {
   const s = useSync()
   if (s.phase === 'idle' || (quietWhenDone && s.phase === 'done')) return null

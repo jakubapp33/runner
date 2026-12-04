@@ -9,9 +9,7 @@ import { agoBetween, dur, pace, parseDur } from './format'
 import { decodePolyline, encodePolyline } from './geo'
 import { prsInRun, recordHistory } from './records'
 import { formSeries, predictions, riegel, weekly } from './stats'
-import { decodeOAuthParams } from './oauth'
 import { isRun, parseDetail, parseStreams, parseSummary } from './strava'
-import { LIMIT_15, LIMIT_DAY, nextAllowed, quarterStart } from './sync'
 import { hrProfile, hrZones } from './zones'
 import { advise } from './advice'
 
@@ -94,25 +92,6 @@ describe('parsowanie odpowiedzi Stravy', () => {
   it('polilinia', () => {
     expect(decodePolyline('_p~iF~ps|U_ulLnnqC_mqNvxq`@')).toEqual([[38.5, -120.2], [40.7, -120.95], [43.252, -126.453]])
     expect(encodePolyline([[38.5, -120.2], [40.7, -120.95], [43.252, -126.453]])).toBe('_p~iF~ps|U_ulLnnqC_mqNvxq`@')
-  })
-  it('kod OAuth z przekierowania (query przed #)', () => {
-    expect(decodeOAuthParams('?state=runner&code=abc123&scope=read,activity:read_all')).toEqual({ code: 'abc123', scope: 'read,activity:read_all', error: undefined })
-    expect(decodeOAuthParams('?state=runner&error=access_denied')).toEqual({ code: undefined, scope: undefined, error: 'access_denied' })
-    expect(decodeOAuthParams('')).toBeNull()
-  })
-})
-
-describe('limity zapytań', () => {
-  it('90 w kwadransie → czekaj do następnego', () => {
-    const now = Date.parse('2026-12-03T10:07:00Z')
-    const log = Array.from({ length: LIMIT_15 }, (_, i) => now - i * 1000)
-    expect(nextAllowed(log, now)).toBe(quarterStart(now) + 15 * 60_000 + 5_000)
-    expect(nextAllowed(log.slice(1), now)).toBe(0)
-  })
-  it('dzienny limit → jutro', () => {
-    const now = Date.parse('2026-12-03T22:00:00Z')
-    const log = Array.from({ length: LIMIT_DAY }, (_, i) => now - 3600e3 - i * 10_000)
-    expect(nextAllowed(log, now)).toBeGreaterThan(Date.parse('2026-12-04T00:00:00Z'))
   })
 })
 

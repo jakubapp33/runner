@@ -4,7 +4,7 @@ import { analyzeRun, reclassifyAll } from './analyze'
 import { addDays, isoDate } from './format'
 import { encodePolyline, thin } from './geo'
 
-/** przykładowe biegi (do obejrzenia aplikacji przed połączeniem ze Stravą i do testów) */
+/** przykładowe biegi (do obejrzenia aplikacji przed połączeniem z Garminem i do testów) */
 
 function rng(seed: number) {
   let s = seed >>> 0

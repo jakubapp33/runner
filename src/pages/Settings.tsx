@@ -9,7 +9,7 @@ import { reclassifyAll } from '../lib/analyze'
 import { clearDemo, loadDemo } from '../lib/demo'
 import { isoDate, plural } from '../lib/format'
 import { useHr, useRuns, useSetting } from '../lib/hooks'
-import { disconnect, resetSync, syncNow, useSync, type Tokens } from '../lib/sync'
+import { disconnect, resetSync, syncNow, useSync, type GarminCreds } from '../lib/sync'
 import type { HrSettings } from '../types'
 
 async function saveFile(name: string, text: string) {
@@ -32,7 +32,7 @@ async function saveFile(name: string, text: string) {
 
 export function Settings() {
   const runs = useRuns()
-  const tokens = useSetting<Tokens>('tokens')
+  const tokens = useSetting<GarminCreds>('garmin')
   const hrSet = useSetting<HrSettings>('hr')
   const hr = useHr(runs)
   const sync = useSync()
@@ -52,14 +52,14 @@ export function Settings() {
     <div className="page">
       <PageHead title="Ustawienia" />
 
-      <Section title="Strava">
+      <Section title="Garmin">
         <div className="card stack">
-          {tokens ? (
+          {tokens?.key ? (
             <>
               <div className="row">
                 <Icon name="check" />
                 <div className="spacer">
-                  <b>Połączono{tokens.athlete ? ` – ${tokens.athlete}` : ''}</b>
+                  <b>Połączono z Garmin Connect</b>
                   <div className="small muted">
                     {real} {plural(real, 'bieg', 'biegi', 'biegów')} w telefonie{pending ? `, ${pending} czeka na szczegóły` : ''}
                   </div>
@@ -73,16 +73,16 @@ export function Settings() {
                 <summary className="small muted">Więcej</summary>
                 <div className="stack" style={{ marginTop: 10 }}>
                   <button className="btn block" disabled={sync.running} onClick={async () => { await resetSync(); syncNow() }}>Sprawdź całą historię jeszcze raz</button>
-                  <Link className="btn block" to="/polacz">Zmień klucze Stravy</Link>
-                  <button className="btn block danger" onClick={async () => { if (confirm('Rozłączyć ze Stravą? Biegi zostaną w telefonie.')) await disconnect() }}>Rozłącz</button>
+                  <Link className="btn block" to="/polacz">Wklej nowy klucz (np. po wygaśnięciu)</Link>
+                  <button className="btn block danger" onClick={async () => { if (confirm('Rozłączyć z Garminem? Biegi zostaną w telefonie.')) await disconnect() }}>Rozłącz</button>
                 </div>
               </details>
-              <p className="tiny muted">Strava pozwala na 100 zapytań na 15 minut. Każdy bieg to 2 zapytania, więc długa historia pobiera się w kilku turach – sama, przy kolejnych otwarciach.</p>
+              <p className="tiny muted">Nowe biegi pobierają się przy każdym otwarciu aplikacji. Klucz Garmina działa najdłużej rok – Garmin przypomni mailem, wtedy utwórz nowy i wklej go tutaj.</p>
             </>
           ) : (
             <>
-              <p>Garmin wysyła biegi do Stravy, a Runner pobiera je ze Stravy. Połączenie zajmie ok. 3 minut – krok po kroku.</p>
-              <Link className="btn primary lg block" to="/polacz">Połącz ze Stravą</Link>
+              <p>Runner pobiera biegi prosto z Garmin Connect – za darmo, osobistym kluczem. Połączenie zajmie ok. 2 minut.</p>
+              <Link className="btn primary lg block" to="/polacz">Połącz z Garminem</Link>
             </>
           )}
         </div>
@@ -122,7 +122,7 @@ export function Settings() {
 
       <Section title="Kopia zapasowa">
         <div className="card stack">
-          <p className="small muted">Wszystko jest tylko w tym telefonie. Kopia (plik JSON) zawiera biegi, cele i ustawienia – bez kluczy Stravy. {streamsCount ? `Szczegółowe dane ${streamsCount} biegów mogą zająć kilkadziesiąt MB.` : ''}</p>
+          <p className="small muted">Wszystko jest tylko w tym telefonie. Kopia (plik JSON) zawiera biegi, cele i ustawienia – bez klucza Garmina. {streamsCount ? `Szczegółowe dane ${streamsCount} biegów mogą zająć kilkadziesiąt MB.` : ''}</p>
           <button className="btn block" onClick={async () => saveFile(`runner-kopia-${isoDate()}.json`, JSON.stringify(await exportAll()))}>
             <Icon name="download" size={18} /> Zapisz kopię
           </button>
@@ -150,10 +150,10 @@ export function Settings() {
         </div>
       </Section>
 
-      {!tokens && (
+      {!tokens?.key && (
         <Section title="Dane przykładowe">
           <div className="card stack">
-            <p className="small muted">Pół roku wymyślonych biegów, żeby zobaczyć, jak działa aplikacja. Znikną same po połączeniu ze Stravą.</p>
+            <p className="small muted">Pół roku wymyślonych biegów, żeby zobaczyć, jak działa aplikacja. Znikną same po połączeniu z Garminem.</p>
             {demo ? (
               <button className="btn block" onClick={() => clearDemo()}>Usuń dane przykładowe</button>
             ) : (
@@ -165,7 +165,7 @@ export function Settings() {
 
       <Section title="O aplikacji">
         <div className="card stack small">
-          <p>Runner – darmowa analiza biegów ze Stravy. Wszystkie dane zostają w telefonie. Mapy © OpenStreetMap.</p>
+          <p>Runner – darmowa analiza biegów z Garmina. Wszystkie dane zostają w telefonie. Mapy © OpenStreetMap.</p>
           <Link to="/slownik" style={{ color: 'var(--lane)', fontWeight: 600 }}>Słownik biegacza</Link>
         </div>
       </Section>

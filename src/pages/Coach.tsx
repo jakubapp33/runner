@@ -41,7 +41,7 @@ export function Coach() {
       )}
 
       {runs.length === 0 && (
-        <div className="card"><Empty icon="coach">Połącz Stravę, a trener podpowie, co biegać dalej.</Empty></div>
+        <div className="card"><Empty icon="coach">Połącz Garmina, a trener podpowie, co biegać dalej.</Empty></div>
       )}
 
       {adv.tips.length > 0 && (

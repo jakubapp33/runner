@@ -30,8 +30,8 @@ export async function delSetting(key: string) {
   await db.settings.delete(key)
 }
 
-/** klucze, które nigdy nie trafiają do kopii zapasowej (sekret i tokeny zostają tylko w telefonie) */
-const PRIVATE_KEYS = ['strava', 'tokens', 'apiLog']
+/** klucze, które nigdy nie trafiają do kopii zapasowej (klucz i token zostają tylko w telefonie) */
+const PRIVATE_KEYS = ['garmin', 'garminToken', 'strava', 'tokens', 'apiLog']
 
 /** kopia zapasowa do JSON */
 export async function exportAll() {

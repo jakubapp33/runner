@@ -34,8 +34,7 @@ async function show(path: string, wait = 400) {
 }
 
 const routes = () => [
-  '/', `/bieg/${ids[0]}`, `/bieg/${ids.find((_, i) => i > 0)}`, '/rekordy', `/porownaj?a=${ids[4]}&b=${ids[8]}`, '/porownaj', '/postep', '/trener', '/slownik', '/ustawienia', '/polacz',
-  '/polacz?code=abc&scope=read,activity:read_all',
+  '/', `/bieg/${ids[0]}`, `/bieg/${ids.find((_, i) => i > 0)}`, '/rekordy', `/porownaj?a=${ids[4]}&b=${ids[8]}`, '/porownaj', '/postep', '/trener', '/slownik', '/ustawienia', '/polacz'
 ]
 
 describe('każdy ekran renderuje się bez błędów', () => {
@@ -115,11 +114,12 @@ describe('treść ekranów', () => {
     expect(container.textContent).toContain('kroków na minutę')
     expect(container.textContent).not.toContain('Fartlek')
   })
-  it('łączenie: klucze zapisane, powrót z kodem bez kluczy pokazuje kod do skopiowania', async () => {
-    const { container } = await show('/polacz?code=xyz789&scope=read,activity:read_all')
-    expect(container.textContent).toContain('xyz789')
-    await setSetting('strava', { clientId: '123', clientSecret: 'a'.repeat(40) })
-    const r2 = await show('/polacz')
-    expect(r2.container.textContent).toMatch(/Krok \d z 5/)
+  it('łączenie z Garminem: kreator z adresem strony klucza', async () => {
+    const { container, getByText } = await show('/polacz')
+    expect(container.textContent).toMatch(/Krok 1 z 3/)
+    await act(async () => { getByText('Mam ikonę, dalej').click() })
+    expect(container.textContent).toContain('connect.garmin.com/app/settings/personalApiToken')
+    await act(async () => { getByText('Mam skopiowany klucz, dalej').click() })
+    expect(container.textContent).toContain('Wklej klucz')
   })
 })

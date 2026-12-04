@@ -84,7 +84,7 @@ export function Records() {
       <Seg value={range} onChange={setRange} options={[{ value: 'all', label: 'Wszech czasów' }, { value: 'year', label: 'Ostatnie 12 miesięcy' }]} />
       {keys.length === 0 ? (
         <div className="card">
-          <Empty icon="trophy">Rekordy pojawią się po pobraniu biegów ze Stravy.</Empty>
+          <Empty icon="trophy">Rekordy pojawią się po pobraniu biegów z Garmina.</Empty>
         </div>
       ) : (
         keys.map((k) => <RecordCard key={k + range} k={k} hist={hist[k]} />)
