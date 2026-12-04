@@ -1,13 +1,13 @@
 # Runner: notatki projektu
 
-A free running-analysis PWA in Polish, for one user on an iPhone. It pulls runs from Strava (the user's Garmin already uploads there) and replaces the paid Strava features. Target address: https://jakubapp33.github.io/runner/ (repo jakubapp33/runner, not created yet).
+A free running-analysis PWA in Polish, for one user on an iPhone. It pulls runs from Strava (the user's Garmin already uploads there) and replaces the paid Strava features. Live at https://jakubapp33.github.io/runner/ (public repo jakubapp33/runner; Pages serves the gh-pages branch, first published 2026-12-04).
 
 ## Working with the user
 - Talk in Polish, in plain language. The user is a student and tests on an iPhone (Safari, installed to the home screen).
 - Only free solutions. All data stays on the phone (IndexedDB), with a JSON backup. The Strava Client Secret and tokens never go into the repo or the backup.
 - Instructions for the phone: very short, one step at a time.
 - Recommendations are evidence-based, but the UI never shows citations.
-- Before publishing (and before creating the GitHub repo), ask, unless the user asked for it themselves.
+- Before publishing, ask, unless the user asked for it themselves.
 - Sister apps: Kuźnia (`~/kuznia`) and Matura Trener (`~/aplikacja z claude`) – don't change them from here.
 
 ## Stack and commands
