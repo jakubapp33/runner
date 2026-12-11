@@ -139,11 +139,16 @@ describe('odpowiedzi Garmin Connect', () => {
     const r = parseGarminActivity({ activityId: 5, activityName: 'x', activityTypeDTO: { typeKey: 'running' }, summaryDTO: { startTimeLocal: '2026-10-01T18:00:00.0', startTimeGMT: '2026-10-01T16:00:00.0', distance: 5000, duration: 1500, averageHR: 160 } })
     expect(r).toMatchObject({ id: 5, date: '2026-10-01', distance: 5000, moving: 1500, avgHr: 160 })
   })
-  it('token: różne nazwy pól, maks. 23 h', () => {
-    const t = parseToken({ access_token: 'abc', expires_in: 86400 })
-    expect(t.token).toBe('abc')
-    expect(t.expiresAt - Date.now()).toBeLessThanOrEqual(23 * 3600e3 + 1000)
+  it('token: zwykły tekst JWT (jak w oficjalnym kliencie) i JSON', () => {
+    const exp = Math.floor(Date.now() / 1000) + 3600
+    const b64 = (o: object) => btoa(JSON.stringify(o)).replace(/=+$/, '').replace(/\+/g, '-').replace(/\//g, '_')
+    const jwt = `${b64({ alg: 'RS256' })}.${b64({ exp, sub: 'x' })}.podpis`
+    const t = parseToken(jwt + '\n')
+    expect(t.token).toBe(jwt)
+    expect(t.expiresAt).toBe(exp * 1000)
+    expect(parseToken(JSON.stringify({ access_token: 'abc', expires_in: 86400 })).token).toBe('abc')
     expect(parseToken({ accessToken: 'x' }).token).toBe('x')
-    expect(() => parseToken({})).toThrow()
+    expect(parseToken('abc.def').expiresAt - Date.now()).toBeLessThanOrEqual(23 * 3600e3 + 1000)
+    expect(() => parseToken('')).toThrow()
   })
 })

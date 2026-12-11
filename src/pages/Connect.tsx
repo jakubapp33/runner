@@ -50,7 +50,7 @@ export function Connect() {
     setBusy(true)
     setErr('')
     try {
-      await setSetting('garmin', { key: key.trim() })
+      await setSetting('garmin', { key: key.replace(/\s+/g, '') })
       await setSetting('garminToken', null)
       const n = await testConnection()
       await clearDemo()
@@ -100,7 +100,7 @@ export function Connect() {
           {ok === null ? (
             <>
               <Field label="Klucz Garmina" hint="Zostaje tylko w tym telefonie.">
-                <textarea className="input" autoComplete="off" autoCapitalize="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value.trim())} placeholder="Wklej tutaj" rows={3} />
+                <textarea className="input" autoComplete="off" autoCapitalize="off" spellCheck={false} value={key} onChange={(e) => setKey(e.target.value.replace(/\s+/g, ''))} placeholder="Wklej tutaj" rows={3} />
               </Field>
               {err && <div className="banner bad">{err}</div>}
               <button className="btn primary lg block" disabled={key.length < 10 || busy} onClick={connect}>

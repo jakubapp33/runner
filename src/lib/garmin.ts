@@ -17,13 +17,35 @@ const pick = (o: J, ...keys: string[]) => {
   return undefined
 }
 
-/** odpowiedź z wymiany klucza na token – Garmin nie opisuje dokładnie nazw pól, więc czytamy tolerancyjnie */
-export function parseToken(j: J): { token: string; expiresAt: number } {
-  const token = s(pick(j, 'access_token', 'accessToken', 'token', 'personalApiAccessToken'))
+/** czas wygaśnięcia (ms) z pola exp tokenu JWT; undefined gdy to nie JWT */
+export function jwtExpiry(token: string): number | undefined {
+  try {
+    const part = token.split('.')[1]
+    if (!part) return undefined
+    const json = JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (part.length % 4)) % 4)))
+    return typeof json.exp === 'number' ? json.exp * 1000 : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * Odpowiedź z wymiany klucza na token. Oficjalny klient Garmina czyta ją jako zwykły tekst (JWT);
+ * na wszelki wypadek obsługujemy też JSON z polem access_token.
+ */
+export function parseToken(body: string | J): { token: string; expiresAt: number } {
+  let token = ''
+  let expiresAt: number | undefined
+  const text = typeof body === 'string' ? body.trim() : ''
+  if (typeof body === 'string' && !text.startsWith('{')) token = text.replace(/^"|"$/g, '')
+  else {
+    const j = (typeof body === 'string' ? JSON.parse(text) : body) as J
+    token = s(pick(j, 'access_token', 'accessToken', 'token'))
+    const exp = n(pick(j, 'expires_in', 'expiresIn'))
+    if (exp) expiresAt = Date.now() + exp * 1000
+  }
   if (!token) throw new Error('Garmin nie zwrócił tokenu')
-  const exp = n(pick(j, 'expires_in', 'expiresIn'))
-  const at = n(pick(j, 'expires_at', 'expiresAt', 'expiration', 'expirationTime'))
-  const expiresAt = at ? (at > 1e12 ? at : at * 1000) : Date.now() + (exp ? exp * 1000 : 12 * 3600e3)
+  expiresAt = jwtExpiry(token) ?? expiresAt ?? Date.now() + 12 * 3600e3
   return { token, expiresAt: Math.min(expiresAt, Date.now() + 23 * 3600e3) }
 }
 

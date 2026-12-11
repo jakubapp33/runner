@@ -40,15 +40,24 @@ class RateLimited extends Error {
 async function base(): Promise<{ proxy: string; key: string }> {
   const c = await getSetting<GarminCreds>('garmin')
   if (!c?.key) throw new ApiError(401, 'Brak klucza Garmina.')
-  return { proxy: (c.proxy || DEFAULT_PROXY).replace(/\/$/, ''), key: c.key.trim() }
+  // klucz bez spacji i nowych linii (kopiowanie z telefonu potrafi je dodać)
+  return { proxy: (c.proxy || DEFAULT_PROXY).replace(/\/$/, ''), key: c.key.replace(/\s+/g, '').replace(/^ApiKey/i, '') }
 }
 
 async function newToken(): Promise<string> {
   const { proxy, key } = await base()
-  const res = await fetch(proxy + TOKEN_PATH, { method: 'POST', headers: { Authorization: `ApiKey ${key}` } })
-  if (res.status === 401 || res.status === 403) throw new ApiError(401, 'Garmin nie przyjął klucza. Sprawdź, czy skopiował się cały, albo utwórz nowy (stary mógł wygasnąć).')
-  if (!res.ok) throw new ApiError(res.status, `Garmin odpowiedział błędem ${res.status} przy logowaniu.`)
-  const t = parseToken(await res.json())
+  const res = await fetch(proxy + TOKEN_PATH, { method: 'POST', headers: { Authorization: `ApiKey ${key}`, Accept: '*/*' } })
+  if (res.status === 401) throw new ApiError(401, 'Garmin nie przyjął klucza (błąd 401). Sprawdź, czy skopiował się cały, albo utwórz nowy – stary mógł wygasnąć albo zostać usunięty.')
+  if (!res.ok) {
+    const body = (await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 120)
+    throw new ApiError(res.status, `Garmin odpowiedział błędem ${res.status} przy logowaniu.${body ? ` (${body})` : ''}`)
+  }
+  let t
+  try {
+    t = parseToken(await res.text())
+  } catch {
+    throw new ApiError(500, 'Garmin przyjął klucz, ale odpowiedź ma nieznany format. Napisz o tym – poprawię aplikację.')
+  }
   await setSetting('garminToken', t)
   return t.token
 }
@@ -63,7 +72,7 @@ const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 async function api(path: string, as: 'json' | 'bytes' = 'json', retry = true): Promise<unknown> {
   const { proxy } = await base()
-  const res = await fetch(proxy + path, { headers: { Authorization: `Bearer ${await token()}`, Accept: as === 'json' ? 'application/json' : '*/*' } })
+  const res = await fetch(proxy + path, { headers: { Authorization: `Bearer ${await token()}`, Accept: as === 'json' ? 'application/json' : 'application/zip, application/x-zip-compressed, application/octet-stream' } })
   if (res.status === 401 && retry) {
     await token(true)
     return api(path, as, false)
@@ -72,7 +81,7 @@ async function api(path: string, as: 'json' | 'bytes' = 'json', retry = true): P
     const ra = Number(res.headers.get('retry-after'))
     throw new RateLimited(Date.now() + (ra > 0 ? ra * 1000 : 15 * 60_000))
   }
-  if (!res.ok) throw new ApiError(res.status, `Błąd Garmina ${res.status}`)
+  if (!res.ok) throw new ApiError(res.status, `Garmin odpowiedział błędem ${res.status} (${path.split('?')[0].split('/')[1]}).`)
   // grzecznie – bez zalewania Garmina zapytaniami
   await wait(250)
   return as === 'json' ? res.json() : new Uint8Array(await res.arrayBuffer())
